@@ -1,10 +1,6 @@
 import { NextResponse } from "next/server";
-import db, { GrantProgram } from "@/lib/db";
+import { getPrograms } from "@/lib/programs";
 
 export async function GET(): Promise<NextResponse> {
-  const programs = db
-    .prepare("SELECT * FROM programs ORDER BY scraped_at DESC")
-    .all() as GrantProgram[];
-
-  return NextResponse.json(programs);
+  return NextResponse.json(await getPrograms());
 }
