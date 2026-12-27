@@ -42,7 +42,48 @@ Update: I managed to build an adapter for the SSR site tomorrow I'll just add a 
 
 ### How To Start The APP
 
-> Start by installing the necessary dependencies by running `npm install` in your terminal then start the scraper by typing this command `npx tsx scripts/scrape-all.ts` then after the scraper is done scrapping, you can start the app by typing `npm run dev`. You can then access the app using your browser by typing visting `https://localhost:3000` or `http://localhost:3000`
+**With Docker (recommended).** You only need Docker installed:
+
+```bash
+docker compose up -d --build
+```
+
+This starts three containers:
+
+- `db`: Postgres 17. Data is kept in the `pgdata` volume and published on host port 5433.
+- `worker`: scrapes the links queued from the app. It includes Chromium for sites that build their content with JavaScript. On an empty database, it first queues the default sources (DSEE, Aktion Mensch and BfN).
+- `app`: the Next.js app at http://localhost:3000. Go to **Add links** (`/scrape`) to paste links and watch their status.
+
+Stop everything with `docker compose down`. Add `-v` to also delete the database.
+
+**Local development.** Start only Postgres in Docker, then run the worker and dev server on your machine:
+
+```bash
+docker compose up -d db
+npm install
+npm run worker
+npm run dev
+```
+
+Locally, the worker renders JavaScript-built sites with your installed Google Chrome. Set `CHROMIUM_PATH` to use another Chromium. By default everything connects to `postgres://grants:grants@localhost:5433/grants`; set `DATABASE_URL` in `.env.local` to change that.
+
+### How the scraper works
+
+There are no per-site adapters any more. One generic scraper (`scrappers/`) handles any link:
+
+1. **Fetch** the page. Links to private or local addresses are refused, and so is every redirect step that leads to one.
+2. **Detect how the site is built** (`detect.ts`): Next.js, Nuxt, Gatsby, SvelteKit, Astro, Angular, WordPress, Drupal, TYPO3, Joomla, Wix, Webflow, React/Vue single-page apps, or plain HTML. If the HTML has almost no text and only scripts, the page is built in the browser, so it's loaded in headless Chromium (`render.ts`).
+3. **Listing or program?** (`links.ts`)
+   - In auto mode, a page with 3 or more links below its own path is a listing. This includes links hidden in Next.js/Nuxt page data.
+   - Search pages count as listings too, and their result titles are followed across up to 3 pages.
+   - Listing mode forces this for hub pages whose programs live elsewhere on the site.
+4. **Extract** the program (`extract.ts`):
+   - Name: from the `<h1>`, Open Graph tags or JSON-LD.
+   - Description: from meta tags or the first real paragraph.
+   - Deadline: from German and English labels like "Bewerbungsfrist:", "Antragsphase:" and "bis zum …".
+   - Image and site name: from the page's meta tags.
+
+Each pasted link is a row in `scrape_jobs`, and each program found on a listing is a child row. The worker claims rows with `FOR UPDATE SKIP LOCKED`, so you can run several workers. The `/scrape` page polls `/api/jobs` while anything is queued or running.
 
 ### Links
 
@@ -78,6 +119,9 @@ Lastly, I put together a rag-tag UI. I mean it was looking too basic at first an
 - Shadcn/ui
 - Gemini
 - Cheerio
+- PostgreSQL + Docker Compose
+- TanStack Table v9 (shadcn data table)
+- Playwright (headless Chromium for JavaScript-built sites)
 
 ### What I learned
 

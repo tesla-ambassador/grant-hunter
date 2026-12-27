@@ -1,18 +1,12 @@
 import { NextResponse } from "next/server";
-import db, { GrantProgram } from "@/lib/db";
-
-interface RouteParams {
-  params: Promise<{ id: string }>;
-}
+import { getProgram } from "@/lib/programs";
 
 export async function GET(
-  request: Request,
-  { params }: RouteParams,
+  _request: Request,
+  { params }: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
   const { id } = await params;
-  const program = db.prepare("SELECT * FROM programs WHERE id = ?").get(id) as
-    | GrantProgram
-    | undefined;
+  const program = await getProgram(id);
 
   if (!program) {
     return NextResponse.json({ error: "Program not found" }, { status: 404 });
