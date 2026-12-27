@@ -4,7 +4,9 @@ import {
   claimJob,
   enqueueJobs,
   finishJob,
+  HEARTBEAT_MS,
   requeueStaleJobs,
+  touchJob,
   type ScrapeJob,
 } from "@/lib/jobs";
 import { scrapeUrl } from "@/scrappers/scrape";
@@ -51,6 +53,9 @@ async function saveProgram(program: ScrapedProgram): Promise<string> {
 }
 
 async function processJob(job: ScrapeJob) {
+  const heartbeat = setInterval(() => {
+    touchJob(job.id).catch((err) => console.error("[WORKER] Heartbeat failed", err));
+  }, HEARTBEAT_MS);
   try {
     // Links found on a listing page are scraped as single programs (no recursion).
     const result = await scrapeUrl(job.url, job.mode);
@@ -85,6 +90,8 @@ async function processJob(job: ScrapeJob) {
     if (!(err instanceof ScrapeError)) console.error(err);
     await finishJob(job.id, { status: "failed", message });
     console.log(`[FAILED] ${job.url}: ${message}`);
+  } finally {
+    clearInterval(heartbeat);
   }
 }
 
@@ -115,7 +122,11 @@ async function main() {
   await requeueStaleJobs();
   await seedIfEmpty();
   console.log(`[WORKER] Waiting for jobs (concurrency ${CONCURRENCY})`);
+  const sweep = setInterval(() => {
+    requeueStaleJobs().catch((err) => console.error("[WORKER] Couldn't requeue jobs", err));
+  }, HEARTBEAT_MS);
   await Promise.all(Array.from({ length: CONCURRENCY }, lane));
+  clearInterval(sweep);
   await closeBrowser();
   await pool.end();
 }

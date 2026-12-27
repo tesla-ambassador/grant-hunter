@@ -120,9 +120,27 @@ export async function finishJob(
   );
 }
 
-/** Jobs left "running" by a worker that stopped mid-way go back in the queue. */
+// How often a worker marks its running job as alive, and how long a job can go
+// without that before it counts as abandoned.
+export const HEARTBEAT_MS = 30_000;
+const STALE_MS = 4 * HEARTBEAT_MS;
+
+/** Marks a running job as still being worked on. */
+export async function touchJob(id: string) {
+  await pool.query(
+    `UPDATE scrape_jobs SET updated_at = now() WHERE id = $1 AND status = 'running'`,
+    [id],
+  );
+}
+
+/**
+ * Jobs left "running" by a worker that stopped mid-way go back in the queue.
+ * Jobs another live worker is still processing are left alone.
+ */
 export async function requeueStaleJobs() {
   await pool.query(
-    `UPDATE scrape_jobs SET status = 'queued', updated_at = now() WHERE status = 'running'`,
+    `UPDATE scrape_jobs SET status = 'queued', updated_at = now()
+     WHERE status = 'running' AND updated_at < now() - $1 * interval '1 millisecond'`,
+    [STALE_MS],
   );
 }
